@@ -42,6 +42,8 @@ struct DeviceSlot<Device: Equatable> {
     /// The keyboard found last, until it is removed.
     private var device: Device?
     private var isOpen = false
+    /// Whether the keyboard is there, could not be opened, and is worth trying again.
+    private(set) var retries = false
 
     var openDevice: Device? { isOpen ? device : nil }
 
@@ -56,6 +58,13 @@ struct DeviceSlot<Device: Equatable> {
 
     mutating func opened() {
         isOpen = true
+        retries = false
+    }
+
+    /// Without Input Monitoring nothing is tried again: the panel handles that, and each try could make macOS
+    /// ask again.
+    mutating func openFailed(_ failure: DeviceState, hasAccess: Bool) {
+        retries = hasAccess && failure != .needsInputMonitoring
     }
 
     /// False if `removed` is not the keyboard held.
@@ -120,6 +129,15 @@ public final class K1Keyboard: DeckDevice, @unchecked Sendable {
         queue.async { self.session?.write([K1Protocol.brightness(percent)]) }
     }
 
+    /// Starts `failed` over. That is how a keyboard is tried again: the manager must be opened before it is
+    /// activated, so a session cannot open it anew.
+    private func retry(_ failed: Session) {
+        closeSession()
+        let session = Session(keyboard: self, onState: failed.onState, onEvent: failed.onEvent, state: failed.state)
+        self.session = session
+        session.open()
+    }
+
     private func writePendingFrames() {
         let frames = pendingFrames.withLock { $0.takeAll() }
         guard !frames.isEmpty else { return }
@@ -142,28 +160,34 @@ public final class K1Keyboard: DeckDevice, @unchecked Sendable {
         private static let accessRequest: Bool = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
 
         private let keyboard: K1Keyboard
-        private let onState: @Sendable (DeviceState) -> Void
-        private let onEvent: @Sendable (DeviceEvent) -> Void
+        let onState: @Sendable (DeviceState) -> Void
+        let onEvent: @Sendable (DeviceEvent) -> Void
         private let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         private let keepAliveTimer: DispatchSourceTimer
         let cancellation = DispatchGroup()
         private var slot = DeviceSlot<IOHIDDevice>()
-        private var state: DeviceState?
+        /// The last reported.
+        private(set) var state: DeviceState?
+        private var hasAccess = false
         private var isClosed = false
 
         init(
             keyboard: K1Keyboard,
             onState: @escaping @Sendable (DeviceState) -> Void,
-            onEvent: @escaping @Sendable (DeviceEvent) -> Void
+            onEvent: @escaping @Sendable (DeviceEvent) -> Void,
+            state: DeviceState? = nil
         ) {
             self.keyboard = keyboard
             self.onState = onState
             self.onEvent = onEvent
+            // Set when this is a retry, so that the same failure is not reported again.
+            self.state = state
             keepAliveTimer = DispatchSource.makeTimerSource(queue: keyboard.queue)
         }
 
         func open() {
-            var hasAccess = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
+            let isRetry = state != nil
+            hasAccess = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
             if !hasAccess {
                 hasAccess = Self.accessRequest
             }
@@ -200,20 +224,39 @@ public final class K1Keyboard: DeckDevice, @unchecked Sendable {
                 releaseOnCancel.release()
                 cancellation.leave()
             }
-            // Before opening, which may already find the keyboard and report `.connected`.
-            report(hasAccess ? .notConnected : .needsInputMonitoring)
+            // Before opening, which may already find the keyboard and report `.connected`. A retry says nothing
+            // until it knows more than the try before it.
+            if !hasAccess {
+                report(.needsInputMonitoring)
+            } else if !isRetry {
+                report(.notConnected)
+            }
 
             // Before activating: opening adds report callbacks, which IOKit forbids on an active device.
             // Without seizing, so typing goes on as usual.
             let result = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+            let isPresent = IOHIDManagerCopyDevices(manager).map { CFSetGetCount($0) > 0 } ?? false
             IOHIDManagerActivate(manager)
 
             keepAliveTimer.schedule(deadline: .now() + 10, repeating: 10)
-            keepAliveTimer.setEventHandler { [keyboard] in keyboard.session?.sendKeepAlive() }
+            keepAliveTimer.setEventHandler { [keyboard] in keyboard.session?.tick() }
             keepAliveTimer.activate()
 
-            if result != kIOReturnSuccess {
+            if isRetry {
+                // Unplugged since the try before: no removal will come to say so.
+                if !isPresent {
+                    report(.notConnected)
+                }
+            } else if result != kIOReturnSuccess {
                 report(Self.openFailure(result))
+            }
+        }
+
+        private func tick() {
+            if slot.retries {
+                keyboard.retry(self)
+            } else {
+                sendKeepAlive()
             }
         }
 
@@ -279,7 +322,9 @@ public final class K1Keyboard: DeckDevice, @unchecked Sendable {
             // Already open through the manager when that worked. This tells why when it did not.
             let result = IOHIDDeviceOpen(found, IOOptionBits(kIOHIDOptionsTypeNone))
             guard result == kIOReturnSuccess else {
-                report(Self.openFailure(result))
+                let failure = Self.openFailure(result)
+                slot.openFailed(failure, hasAccess: hasAccess)
+                report(failure)
                 return
             }
 

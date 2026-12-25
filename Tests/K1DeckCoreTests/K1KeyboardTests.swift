@@ -94,6 +94,42 @@ private func holding(_ name: String) -> DeviceSlot<String> {
     #expect(isNew)
 }
 
+private let openFailure = DeviceState.failed("Could not open the keyboard (0xE00002C5)")
+
+@Test func keyboardThatCouldNotBeOpenedIsTriedAgainUntilItOpens() {
+    var slot = DeviceSlot<String>()
+    _ = slot.hold("first")
+    #expect(!slot.retries)
+
+    slot.openFailed(openFailure, hasAccess: true)
+    #expect(slot.retries)
+    #expect(slot.openDevice == nil)
+
+    slot.opened()
+    #expect(!slot.retries)
+}
+
+@Test(arguments: [(DeviceState.needsInputMonitoring, true), (.needsInputMonitoring, false), (openFailure, false)])
+func nothingIsTriedAgainWithoutInputMonitoring(failure: DeviceState, hasAccess: Bool) {
+    var slot = DeviceSlot<String>()
+    _ = slot.hold("first")
+
+    slot.openFailed(failure, hasAccess: hasAccess)
+
+    #expect(!slot.retries)
+}
+
+@Test func nothingIsTriedAgainOnceTheKeyboardIsGone() {
+    var slot = DeviceSlot<String>()
+    _ = slot.hold("first")
+    slot.openFailed(openFailure, hasAccess: true)
+
+    let wasHeld = slot.release("first")
+
+    #expect(wasHeld)
+    #expect(!slot.retries)
+}
+
 // Never calls start(), so no HID device is opened.
 @Test func stopIsSafeWithoutStart() {
     let keyboard = K1Keyboard()
