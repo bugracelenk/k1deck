@@ -70,7 +70,7 @@ public struct FrameRenderer: Sendable {
 
     /// Picks the frames to show at no more than `maxFPS`; `keep` indexes `delays`. Delays that are all
     /// long enough come back as they are. Otherwise each frame's start, and the loop's end, move to the
-    /// nearest point of a grid of 1/`maxFPS` steps, and the first frame on a point is the one kept.
+    /// nearest point of a grid of 1/`maxFPS` steps. Of frames on the same point the last is kept, as it stays on screen.
     /// The returned delays are then whole steps, and their total can be half a step off the original.
     public static func thin(delays: [Double], maxFPS: Double) -> (keep: [Int], delays: [Double]) {
         // The slack is for a delay that is a rounding error short.
@@ -84,7 +84,9 @@ public struct FrameRenderer: Sendable {
             // To the nearest step: GIF delays come in hundredths, so those of 30 fps vary around 1/30.
             let start = (time * maxFPS).rounded()
             time += delay
-            if start > starts.last ?? -1 {
+            if start == starts.last {
+                keep[keep.count - 1] = index
+            } else {
                 keep.append(index)
                 starts.append(start)
             }

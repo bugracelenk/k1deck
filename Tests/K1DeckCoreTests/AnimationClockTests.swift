@@ -22,15 +22,15 @@ private func thirtyFPSDelays(count: Int) -> [Double] {
     #expect(keep.count == 12)
     #expect(delays.count == 12)
     #expect(abs(delays.reduce(0, +) - 1) < 0.001)
-    // The first thirtieth to start nearest to each twelfth of a second.
-    #expect(keep == [0, 2, 4, 7, 9, 12, 14, 17, 19, 22, 24, 27])
+    // The last thirtieth to start nearest to each twelfth of a second.
+    #expect(keep == [1, 3, 6, 8, 11, 13, 16, 18, 21, 23, 26, 28])
 }
 
 @Test func thinGoesByTimeNotByFrameNumber() {
     let (keep, delays) = FrameRenderer.thin(delays: [0.5, 0.01, 0.01, 0.48], maxFPS: 10)
 
     // The last three all start nearest to 0.5 seconds.
-    #expect(keep == [0, 1])
+    #expect(keep == [0, 3])
     #expect(zip(delays, [0.5, 0.5]).allSatisfy { abs($0 - $1) < 0.001 }, "\(delays)")
 }
 
@@ -41,6 +41,13 @@ func thinKeepsEveryFrameOfA30FPSGIF(count: Int) {
     #expect(keep == Array(0..<count))
     #expect(delays.count == count)
     #expect(delays.allSatisfy { abs($0 - 1.0 / 30) < 1e-9 }, "\(delays)")
+}
+
+@Test func thinKeepsALongFrameThatFollowsShortOnes() {
+    let (keep, delays) = FrameRenderer.thin(delays: [0.02, 0.02, 1.0], maxFPS: 30)
+
+    #expect(keep == [0, 2])
+    #expect(zip(delays, [1.0 / 30, 1.0]).allSatisfy { abs($0 - $1) < 1e-9 }, "\(delays)")
 }
 
 @Test func thinBringsA50FPSGIFDownTo30() {
