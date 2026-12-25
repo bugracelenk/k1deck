@@ -33,6 +33,67 @@ private func jpeg(_ marker: UInt8) -> Data { Data([marker]) }
     #expect([onNothing, onFirst, onSecond, afterTake] == [false, true, false, true])
 }
 
+// Keyboards stand in as names: what a session holds does not depend on IOKit.
+
+private func holding(_ name: String) -> DeviceSlot<String> {
+    var slot = DeviceSlot<String>()
+    _ = slot.hold(name)
+    slot.opened()
+    return slot
+}
+
+@Test func foundKeyboardIsOpenOnlyOnceOpened() {
+    var slot = DeviceSlot<String>()
+
+    let isNew = slot.hold("first")
+    #expect(isNew)
+    #expect(slot.openDevice == nil)
+
+    slot.opened()
+    #expect(slot.openDevice == "first")
+}
+
+@Test func sameKeyboardFoundTwiceIsNothingNew() {
+    var slot = holding("first")
+
+    let isNew = slot.hold("first")
+
+    #expect(!isNew)
+    #expect(slot.openDevice == "first")
+}
+
+@Test func anotherKeyboardTakesThePlaceOfTheOneHeld() {
+    var slot = holding("first")
+
+    let isNew = slot.hold("second")
+
+    #expect(isNew)
+    slot.opened()
+    #expect(slot.openDevice == "second")
+}
+
+@Test func lateRemovalOfAReplacedKeyboardLeavesTheNewOne() {
+    var slot = holding("first")
+    _ = slot.hold("second")
+    slot.opened()
+
+    let wasHeld = slot.release("first")
+
+    #expect(!wasHeld)
+    #expect(slot.openDevice == "second")
+}
+
+@Test func removalOfTheKeyboardHeldFreesTheSlot() {
+    var slot = holding("first")
+
+    let wasHeld = slot.release("first")
+    #expect(wasHeld)
+    #expect(slot.openDevice == nil)
+
+    let isNew = slot.hold("first")
+    #expect(isNew)
+}
+
 // Never calls start(), so no HID device is opened.
 @Test func stopIsSafeWithoutStart() {
     let keyboard = K1Keyboard()

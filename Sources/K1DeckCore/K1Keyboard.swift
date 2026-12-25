@@ -36,6 +36,36 @@ struct PendingFrames {
     }
 }
 
+/// The keyboard that a session holds, as it hears of keyboards coming, opening and going. Apart from IOKit,
+/// so that the order of these can be tested.
+struct DeviceSlot<Device: Equatable> {
+    /// The keyboard found last, until it is removed.
+    private var device: Device?
+    private var isOpen = false
+
+    var openDevice: Device? { isOpen ? device : nil }
+
+    /// Holds `found`, not yet open, in place of any other: after a fast replug the new keyboard can be found
+    /// before the old one is removed. False if `found` is already held, and there is nothing to do.
+    mutating func hold(_ found: Device) -> Bool {
+        guard found != device else { return false }
+        self = DeviceSlot()
+        device = found
+        return true
+    }
+
+    mutating func opened() {
+        isOpen = true
+    }
+
+    /// False if `removed` is not the keyboard held.
+    mutating func release(_ removed: Device) -> Bool {
+        guard removed == device else { return false }
+        self = DeviceSlot()
+        return true
+    }
+}
+
 /// The MiraBox K1 Pro over HID. All device I/O happens on one serial queue.
 ///
 /// Unchecked: the `var`s are only touched on `queue`, everything else is immutable or behind a `Mutex`.
@@ -117,7 +147,7 @@ public final class K1Keyboard: DeckDevice, @unchecked Sendable {
         private let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         private let keepAliveTimer: DispatchSourceTimer
         let cancellation = DispatchGroup()
-        private var device: IOHIDDevice?
+        private var slot = DeviceSlot<IOHIDDevice>()
         private var state: DeviceState?
         private var isClosed = false
 
@@ -189,9 +219,9 @@ public final class K1Keyboard: DeckDevice, @unchecked Sendable {
 
         func close() {
             isClosed = true
-            if device != nil {
+            if slot.openDevice != nil {
                 write([K1Protocol.release()])
-                device = nil
+                slot = DeviceSlot()
             }
             keepAliveTimer.cancel()
             IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
@@ -208,7 +238,7 @@ public final class K1Keyboard: DeckDevice, @unchecked Sendable {
         /// False if there is no keyboard or a packet could not be sent.
         @discardableResult
         func write(_ packets: [[UInt8]]) -> Bool {
-            guard let device else { return false }
+            guard let device = slot.openDevice else { return false }
             for packet in packets {
                 let result = IOHIDDeviceSetReport(
                     device, kIOHIDReportTypeOutput, CFIndex(K1Protocol.reportID), packet, packet.count)
@@ -229,12 +259,22 @@ public final class K1Keyboard: DeckDevice, @unchecked Sendable {
         }
 
         private func found(_ found: IOHIDDevice) {
-            guard !isClosed, device == nil else { return }
+            guard !isClosed else { return }
 
             let outputSize = IOHIDDeviceGetProperty(found, kIOHIDMaxOutputReportSizeKey as CFString) as? Int
             guard outputSize == K1Protocol.packetSize else {
-                report(.failed("Unexpected keyboard interface (output report size \(outputSize ?? 0))"))
+                // An unusable interface does not take the place of a working keyboard.
+                if slot.openDevice == nil {
+                    report(.failed("Unexpected keyboard interface (output report size \(outputSize ?? 0))"))
+                }
                 return
+            }
+            let previous = slot.openDevice
+            guard slot.hold(found) else { return }
+            if let previous {
+                IOHIDDeviceClose(previous, IOOptionBits(kIOHIDOptionsTypeNone))
+                // The new keyboard is blank, and only a change of state gets it drawn.
+                report(.notConnected)
             }
             // Already open through the manager when that worked. This tells why when it did not.
             let result = IOHIDDeviceOpen(found, IOOptionBits(kIOHIDOptionsTypeNone))
@@ -243,20 +283,19 @@ public final class K1Keyboard: DeckDevice, @unchecked Sendable {
                 return
             }
 
-            device = found
+            slot.opened()
             if write([K1Protocol.wake(), K1Protocol.clearAll(), K1Protocol.apply()]) {
                 report(.connected)
             }
         }
 
         private func removed(_ removed: IOHIDDevice) {
-            guard !isClosed, let device, CFEqual(device, removed) else { return }
-            self.device = nil
+            guard !isClosed, slot.release(removed) else { return }
             report(.notConnected)
         }
 
         private func received(_ buffer: UnsafeBufferPointer<UInt8>) {
-            guard !isClosed, device != nil else { return }
+            guard !isClosed, slot.openDevice != nil else { return }
             guard let event = K1Protocol.decode(Array(buffer)) else { return }
             onEvent(event)
         }
