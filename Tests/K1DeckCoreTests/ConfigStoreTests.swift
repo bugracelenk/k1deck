@@ -50,6 +50,32 @@ private func filledConfig() throws -> DeckConfig {
     }
 }
 
+@Test func savingAnInvalidConfigThrowsAndKeepsTheFile() throws {
+    try withStore { store, directory in
+        try store.save(try filledConfig())
+        let file = directory.appending(path: "config.json")
+        let bytes = try Data(contentsOf: file)
+        var invalid = DeckConfig.blank()
+        invalid.currentScene = 1
+
+        #expect(throws: ConfigStore.SaveError.invalidConfig) { try store.save(invalid) }
+
+        #expect(try Data(contentsOf: file) == bytes)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["config.json"])
+    }
+}
+
+@Test func savingAnInvalidConfigCreatesNothing() throws {
+    try withStore { store, directory in
+        var invalid = DeckConfig.blank()
+        invalid.brightness = 101
+
+        #expect(throws: ConfigStore.SaveError.invalidConfig) { try store.save(invalid) }
+
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+    }
+}
+
 @Test func savesReadableJSON() throws {
     try withStore { store, directory in
         try store.save(try filledConfig())

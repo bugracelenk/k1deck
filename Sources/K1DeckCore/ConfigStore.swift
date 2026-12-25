@@ -9,6 +9,11 @@ public struct ConfigStore: Sendable {
         case recovered(backup: URL)
     }
 
+    public enum SaveError: Error, Equatable {
+        /// `DeckConfig.isValid()` is false, so `load()` would move the file aside as damaged.
+        case invalidConfig
+    }
+
     private let directory: URL
     private let configFile: URL
     private let iconsDirectory: URL
@@ -33,7 +38,9 @@ public struct ConfigStore: Sendable {
         return .recovered(backup: try moveDamagedFileAside())
     }
 
+    /// Throws `SaveError.invalidConfig` and writes nothing if the config is not valid.
     public func save(_ config: DeckConfig) throws {
+        guard config.isValid() else { throw SaveError.invalidConfig }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(config)
