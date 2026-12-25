@@ -44,16 +44,9 @@ public final class K1Keyboard: DeckDevice, @unchecked Sendable {
     private let queueMarker = DispatchSpecificKey<Bool>()
     private let pendingFrames = Mutex(PendingFrames())
     private let stopCount = Mutex(0)
-    private let rawReportHandler = Mutex<(@Sendable ([UInt8]) -> Void)?>(nil)
     private var session: Session?
     /// Of the last closed session, finished once its HID manager has cancelled. Only touched on `queue`.
     private var lastCancellation: DispatchGroup?
-
-    /// Every input report with ID 4, undecoded. Temporary: goes away with K1Probe.
-    public var onRawReport: (@Sendable ([UInt8]) -> Void)? {
-        get { rawReportHandler.withLock { $0 } }
-        set { rawReportHandler.withLock { $0 = newValue } }
-    }
 
     public init() {
         queue.setSpecific(key: queueMarker, value: true)
@@ -264,10 +257,7 @@ public final class K1Keyboard: DeckDevice, @unchecked Sendable {
 
         private func received(_ buffer: UnsafeBufferPointer<UInt8>) {
             guard !isClosed, device != nil else { return }
-            let bytes = Array(buffer)
-            keyboard.onRawReport?(bytes)
-            // The raw handler may have called stop().
-            guard !isClosed, let event = K1Protocol.decode(bytes) else { return }
+            guard let event = K1Protocol.decode(Array(buffer)) else { return }
             onEvent(event)
         }
 

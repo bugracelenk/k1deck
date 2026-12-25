@@ -7,7 +7,6 @@ let package = Package(
     targets: [
         .target(name: "K1DeckCore"),
         .executableTarget(name: "K1Deck", dependencies: ["K1DeckCore"]),
-        .executableTarget(name: "K1Probe", dependencies: ["K1DeckCore"]),
         .testTarget(name: "K1DeckCoreTests", dependencies: ["K1DeckCore"]),
         .testTarget(name: "K1DeckTests", dependencies: ["K1Deck", "K1DeckCore"]),
     ],
