@@ -1,0 +1,12 @@
+// swift-tools-version: 6.4
+import PackageDescription
+
+let package = Package(
+    name: "K1Deck",
+    platforms: [.macOS(.v27)],
+    targets: [
+        .target(name: "K1DeckCore"),
+        .testTarget(name: "K1DeckCoreTests", dependencies: ["K1DeckCore"]),
+    ],
+    swiftLanguageModes: [.v6]
+)
