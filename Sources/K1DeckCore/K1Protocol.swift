@@ -17,10 +17,10 @@ public enum K1Protocol {
     /// Outgoing packet length, report ID included.
     public static let packetSize = 1025
 
-    /// The device's image slot for keys 0...5.
-    private static let imageSlots: [UInt8] = [1, 2, 3, 4, 5, 6]
+    /// Image bytes per packet. The keyboard drops the last byte of a full packet, so it must stay unused.
+    private static let imageChunkSize = packetSize - 2
 
-    /// Input event codes for keys 0...5.
+    /// The device's number for keys 0...5, used both as image slot and as input event code.
     private static let keyCodes: [UInt8] = [0x05, 0x03, 0x01, 0x06, 0x04, 0x02]
 
     /// Input event codes for knobs 1...3, one row per knob.
@@ -61,11 +61,10 @@ public enum K1Protocol {
     /// A header packet followed by the data packets for one key (0...5).
     public static func image(_ jpeg: Data, key: Int) -> [[UInt8]] {
         let length = withUnsafeBytes(of: UInt32(jpeg.count).bigEndian) { Array($0) }
-        let header = command("BAT", length + [imageSlots[key]])
+        let header = command("BAT", length + [keyCodes[key]])
 
-        let chunkSize = packetSize - 1
-        let chunks = stride(from: 0, to: jpeg.count, by: chunkSize).map { offset in
-            packet(jpeg.dropFirst(offset).prefix(chunkSize))
+        let chunks = stride(from: 0, to: jpeg.count, by: imageChunkSize).map { offset in
+            packet(jpeg.dropFirst(offset).prefix(imageChunkSize))
         }
         return [header] + chunks
     }

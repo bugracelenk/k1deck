@@ -57,9 +57,14 @@ private func report(_ code: UInt8, _ state: UInt8, id: UInt8 = 4) -> [UInt8] {
     let packets = K1Protocol.image(jpeg, key: 0)
 
     #expect(packets.count == 3)
-    #expect(packets.first == command(ascii("BAT") + [0x00, 0x00, 0x05, 0xDC, 1]))
-    #expect(packets.dropFirst().first == [0x04] + jpeg.prefix(1024))
-    #expect(packets.last == [0x04] + jpeg.suffix(476) + [UInt8](repeating: 0, count: 548))
+    #expect(packets.first == command(ascii("BAT") + [0x00, 0x00, 0x05, 0xDC, 5]))
+    #expect(packets.dropFirst().first == [0x04] + jpeg.prefix(1023) + [0])  // the keyboard drops the last byte
+    #expect(packets.last == [0x04] + jpeg.suffix(477) + [UInt8](repeating: 0, count: 547))
+}
+
+@Test func sendsEachKeyToItsImageSlot() {
+    let slots = (0...5).map { K1Protocol.image(Data([1]), key: $0)[0][13] }
+    #expect(slots == [5, 3, 1, 6, 4, 2])
 }
 
 @Test func encodesImageFromDataSlice() {
@@ -67,7 +72,7 @@ private func report(_ code: UInt8, _ state: UInt8, id: UInt8 = 4) -> [UInt8] {
     let packets = K1Protocol.image(slice, key: 5)
 
     #expect(packets == [
-        command(ascii("BAT") + [0, 0, 0, 3, 6]),
+        command(ascii("BAT") + [0, 0, 0, 3, 2]),
         [0x04, 1, 2, 3] + [UInt8](repeating: 0, count: 1021),
     ])
 }

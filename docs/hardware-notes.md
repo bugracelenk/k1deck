@@ -1,27 +1,45 @@
-# K1 Pro hardware notes
+# K1 Pro hardware test
 
-Results of the checks on the real keyboard, run with `swift run K1Probe <mode>` while StreamDock is closed.
+2026-12-25, USB `5548:1025`, firmware `V3.010.03.021`, StreamDock closed, probe run as its own app.
 
-## 1. `images`: opening the keyboard and the permission needed
+## 1. Opening the keyboard
 
-Not run yet
+Works without seizing it. Needs Input Monitoring. The HID manager must be opened before it is activated, or IOKit aborts the process.
 
-## 2. `images`: slot order and rotation
+## 2. Images
 
-Not run yet
+- 64x64 JPEG turned 90 degrees clockwise is upright.
+- Image slots use the same numbers as the key codes: `5 3 1` on top, `6 4 2` below.
+- The keyboard drops the last byte of a full 1025-byte packet, which damaged every image that crossed a packet. With 1023 image bytes per packet all six images are clean.
 
-## 3. `events`: key and knob codes
+## 3. Keys and knobs
 
-Not run yet
+All as documented. Keys send state 1 on press and 0 on release. Knobs from left to right:
 
-## 4. `animate 30`, `animate 20`, `animate 12`: smoothness and CPU use
+| Knob | Left | Right (clockwise) | Press |
+|---|---|---|---|
+| 1 | `50` | `51` | `25` |
+| 2 | `60` | `61` | `30` |
+| 3 | `90` | `91` | `31` |
 
-Not run yet
+Turns have state 0, one report per click.
 
-## 5. Typing, and Command and Option before and after a replug
+## 4. Animation, six keys, 30 seconds each
 
-Not run yet
+| Rate | CPU, share of one core | How it looked to the user |
+|---|---|---|
+| 30 fps | 5.45% | smooth |
+| 20 fps | 3.19% | choppy |
+| 12 fps | 2.03% | worst |
 
-## 6. Behavior after Ctrl-C and after a replug
+A profile at 30 fps shows almost all of the time inside `IOHIDDeviceSetReport` in the kernel, so the cost follows the number of packets. The user's icons average 1.4 to 1.9 KB per frame at JPEG quality 0.5 (3 packets with the header, like the test images) and 2.0 to 2.9 KB at 0.8 (4 packets).
 
-Not run yet
+## 5. Typing
+
+Normal while the probe was running. After a replug without StreamDock: not checked yet.
+
+## 6. Recovery
+
+After the probe exits, the keys show the keyboard's built-in defaults.
+
+Open issue: at 05:28:57, 16 seconds into the key and knob test and right after a press of knob 1, the keyboard dropped off USB by itself and came back within about 15 ms. The probe reconnected. It was seen once. The kernel log had no other drop between noon the day before and the end of the test. Cause unknown.

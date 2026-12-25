@@ -182,18 +182,20 @@ public final class K1Keyboard: DeckDevice, @unchecked Sendable {
                 releaseOnCancel.release()
                 cancellation.leave()
             }
+            // Before opening, which may already find the keyboard and report `.connected`.
+            report(hasAccess ? .notConnected : .needsInputMonitoring)
+
+            // Before activating: opening adds report callbacks, which IOKit forbids on an active device.
+            // Without seizing, so typing goes on as usual.
+            let result = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
             IOHIDManagerActivate(manager)
 
             keepAliveTimer.schedule(deadline: .now() + 10, repeating: 10)
             keepAliveTimer.setEventHandler { [keyboard] in keyboard.session?.sendKeepAlive() }
             keepAliveTimer.activate()
 
-            // Without seizing, so typing goes on as usual.
-            let result = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
             if result != kIOReturnSuccess {
                 report(Self.openFailure(result))
-            } else {
-                report(hasAccess ? .notConnected : .needsInputMonitoring)
             }
         }
 
