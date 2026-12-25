@@ -34,8 +34,12 @@ private struct Folders {
         return folder
     }
 
-    func run() throws -> DeckConfig? {
+    func importScenes() throws -> StreamDockImport.Imported? {
         try StreamDockImport.run(profiles: profiles, store: store)
+    }
+
+    func run() throws -> DeckConfig? {
+        try importScenes()?.config
     }
 
     /// What the icon of `key` holds. For a copied image that is its name in the profile.
@@ -108,8 +112,10 @@ private func addMusicConsole(to folders: Folders) throws {
             actions: ["0,0": entry("touchbar.mute", image: "a.png")]
         )
 
-        let config = try #require(try folders.run())
+        let imported = try #require(try folders.importScenes())
+        let config = imported.config
 
+        #expect(!imported.isMissingIcons)
         #expect(config.isValid())
         #expect(config.scenes.map(\.name) == ["Scenes 1", "Music Console"])
         #expect(config.scenes.map(\.pages.count) == [1, 1])
@@ -143,15 +149,24 @@ private func addMusicConsole(to folders: Folders) throws {
     }
 }
 
-@Test func neitherSceneGivesNil() throws {
+@Test func profilesFolderWithoutProfilesGivesNil() throws {
+    try withFolders { folders in
+        try FileManager.default.createDirectory(at: folders.profiles, withIntermediateDirectories: true)
+        try Data().write(to: folders.profiles.appending(path: "notes.txt"))
+
+        let config = try folders.run()
+
+        #expect(config == nil)
+    }
+}
+
+@Test func profilesWithoutEitherSceneFailTheImport() throws {
     try withFolders { folders in
         let actions = ["0,0": entry("touchbar.mute", image: "a.png")]
         try folders.addProfile("A", name: "Keyboard", actions: actions, images: ["a.png"])
         try folders.addProfile("B", name: "Scenes 1", device: "Another", actions: actions, images: ["a.png"])
 
-        let config = try folders.run()
-
-        #expect(config == nil)
+        #expect(throws: StreamDockImport.NoScenes.self) { try folders.run() }
         #expect(folders.copiedIcons.isEmpty)
     }
 }
@@ -264,9 +279,11 @@ func keyWithoutAUsableImageKeepsItsAction(problem: String) throws {
         }
         try folders.addProfile("A", name: "Scenes 1", actions: ["0,0": action], images: ["a.png"])
 
-        let config = try #require(try folders.run())
+        let imported = try #require(try folders.importScenes())
 
-        #expect(config.page.keys[0] == KeyConfig(action: .media(.mute)))
+        // Nothing was there to copy.
+        #expect(!imported.isMissingIcons)
+        #expect(imported.config.page.keys[0] == KeyConfig(action: .media(.mute)))
         #expect(folders.copiedIcons.isEmpty)
     }
 }
@@ -305,9 +322,11 @@ func keyWithoutAUsableImageKeepsItsAction(problem: String) throws {
         try FileManager.default.createDirectory(at: folders.data, withIntermediateDirectories: true)
         try Data().write(to: folders.data.appending(path: "icons"))
 
-        let config = try #require(try folders.run())
+        let imported = try #require(try folders.importScenes())
 
-        #expect(config.page.keys == appNames.map { KeyConfig(action: .openApp(path: "/Applications/\($0).app")) })
+        #expect(imported.isMissingIcons)
+        #expect(imported.config.page.keys
+            == appNames.map { KeyConfig(action: .openApp(path: "/Applications/\($0).app")) })
     }
 }
 
@@ -332,6 +351,20 @@ func damagedManifestDoesNotStopTheOtherScene(damage: String) throws {
         let config = try #require(try folders.run())
 
         #expect(config.scenes.map(\.name) == ["Music Console"])
+    }
+}
+
+@Test(arguments: damagedManifests.keys.sorted())
+func onlyADamagedManifestFailsTheImport(damage: String) throws {
+    let text = try #require(damagedManifests[damage])
+    try withFolders { folders in
+        let folder = folders.profiles.appending(path: "A.sdProfile")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let text {
+            try Data(text.utf8).write(to: folder.appending(path: "manifest.json"))
+        }
+
+        #expect(throws: StreamDockImport.NoScenes.self) { try folders.run() }
     }
 }
 

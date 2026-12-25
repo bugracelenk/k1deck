@@ -5,6 +5,21 @@ public enum StreamDockImport {
     /// In the order of the config's scenes.
     private static let sceneNames = ["Scenes 1", "Music Console"]
 
+    /// What an import made.
+    public struct Imported: Equatable, Sendable {
+        public var config: DeckConfig
+        /// Keys lack icons that they have in StreamDock, as those could not be copied.
+        public var isMissingIcons: Bool
+
+        public init(config: DeckConfig, isMissingIcons: Bool = false) {
+            self.config = config
+            self.isMissingIcons = isMissingIcons
+        }
+    }
+
+    /// StreamDock has profiles, but neither scene could be read from them.
+    public struct NoScenes: Error {}
+
     /// A K1 Pro scene as StreamDock stores it, in a `.sdProfile` folder.
     private struct Profile {
         let folder: URL
@@ -15,27 +30,36 @@ public enum StreamDockImport {
         let changed: Date
     }
 
-    /// Copies the scenes' icons into `store` but does not save the config. Nil if there is neither scene.
-    public static func run(profiles: URL, store: ConfigStore) throws -> DeckConfig? {
-        let found = try k1Profiles(in: profiles)
+    /// Copies the scenes' icons into `store` but does not save the config. Nil if StreamDock has no profiles,
+    /// and throws `NoScenes` if it has some but neither scene can be made from them.
+    public static func run(profiles: URL, store: ConfigStore) throws -> Imported? {
+        let folders = try profileFolders(in: profiles)
+        guard !folders.isEmpty else { return nil }
+        let found = k1Profiles(in: folders)
+        var isMissingIcons = false
         let scenes = sceneNames.compactMap { name -> DeckScene? in
             let namesakes = found.filter { $0.name == name }
             guard let profile = namesakes.max(by: { $0.changed < $1.changed }) else { return nil }
-            let keys = (0..<Page.keyCount).map { key($0, of: profile, store: store) }
+            let keys = (0..<Page.keyCount).map { key($0, of: profile, store: store, iconFailed: &isMissingIcons) }
             return DeckScene(name: name, pages: [Page(keys: keys)])
         }
-        return scenes.isEmpty ? nil : DeckConfig(scenes: scenes, currentScene: 0)
+        guard !scenes.isEmpty else { throw NoScenes() }
+        return Imported(config: DeckConfig(scenes: scenes, currentScene: 0), isMissingIcons: isMissingIcons)
     }
 
-    /// The K1 Pro profiles in `directory`. Those with an unreadable or damaged manifest are left out.
-    private static func k1Profiles(in directory: URL) throws -> [Profile] {
-        let folders: [URL]
+    /// The profiles in `directory`, for any device.
+    private static func profileFolders(in directory: URL) throws -> [URL] {
         do {
-            folders = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "sdProfile" }
         } catch CocoaError.fileReadNoSuchFile {
             return []
         }
-        return folders.filter { $0.pathExtension == "sdProfile" }.compactMap { folder in
+    }
+
+    /// The K1 Pro profiles among `folders`. Those with an unreadable or damaged manifest are left out.
+    private static func k1Profiles(in folders: [URL]) -> [Profile] {
+        folders.compactMap { folder in
             let file = folder.appending(path: "manifest.json")
             guard let data = try? Data(contentsOf: file),
                   let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -48,11 +72,20 @@ public enum StreamDockImport {
     }
 
     /// The key at `index` of `Page.keys`. Blank if K1Deck cannot do what it does in StreamDock.
-    private static func key(_ index: Int, of profile: Profile, store: ConfigStore) -> KeyConfig {
+    private static func key(
+        _ index: Int, of profile: Profile, store: ConfigStore, iconFailed: inout Bool
+    ) -> KeyConfig {
         // 2 rows of 3. StreamDock's other positions are the knobs.
         guard let entry = profile.actions["\(index % 3),\(index / 3)"] as? [String: Any],
               let action = action(of: entry) else { return KeyConfig() }
-        let icon = image(of: entry, in: profile.folder).flatMap { try? store.addIcon(from: $0) }
+        var icon: String?
+        if let file = image(of: entry, in: profile.folder) {
+            do {
+                icon = try store.addIcon(from: file)
+            } catch {
+                iconFailed = true
+            }
+        }
         return KeyConfig(action: action, iconFile: icon)
     }
 

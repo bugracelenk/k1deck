@@ -6,7 +6,7 @@ struct Startup: Equatable {
     var notice: String?
 
     /// Throws only if the config file is there but cannot be read. Nothing may then be saved over it.
-    static func load(from store: ConfigStore, importScenes: () throws -> DeckConfig?) throws -> Startup {
+    static func load(from store: ConfigStore, importScenes: () throws -> StreamDockImport.Imported?) throws -> Startup {
         switch try store.load() {
         case .loaded(let config):
             return Startup(config: config, notice: nil)
@@ -15,13 +15,20 @@ struct Startup: Equatable {
             return Startup(config: .blank(), notice: notice)
         case .missing:
             // Not saved when there is nothing to import, so that a later launch looks again.
-            guard let imported = (try? importScenes()) ?? nil else { return Startup(config: .blank(), notice: nil) }
+            let imported: StreamDockImport.Imported
             do {
-                try store.save(imported)
+                guard let found = try importScenes() else { return Startup(config: .blank(), notice: nil) }
+                imported = found
             } catch {
-                return Startup(config: imported, notice: "K1Deck could not save your settings.")
+                return Startup(config: .blank(), notice: "K1Deck could not import your StreamDock scenes.")
             }
-            return Startup(config: imported, notice: nil)
+            do {
+                try store.save(imported.config)
+            } catch {
+                return Startup(config: imported.config, notice: "K1Deck could not save your settings.")
+            }
+            let notice = imported.isMissingIcons ? "Some icons could not be imported from StreamDock." : nil
+            return Startup(config: imported.config, notice: notice)
         }
     }
 }

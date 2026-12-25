@@ -4,6 +4,7 @@ import Testing
 @testable import K1Deck
 
 private let imported = DeckConfig(scenes: [DeckScene(name: "Imported")], currentScene: 0)
+private let complete = StreamDockImport.Imported(config: imported)
 private struct ImportFailed: Error {}
 
 @Test func loadedConfigIsUsedAndNothingIsImported() throws {
@@ -24,26 +25,48 @@ private struct ImportFailed: Error {}
     try withTemporaryDirectory { root in
         let store = ConfigStore(directory: root)
 
-        let startup = try Startup.load(from: store) { imported }
+        let startup = try Startup.load(from: store) { complete }
 
         #expect(startup == Startup(config: imported, notice: nil))
         #expect(try store.load() == .loaded(imported))
     }
 }
 
-@Test(arguments: [false, true])
-func blankConfigWhenThereIsNothingToImport(throwing: Bool) throws {
+@Test func blankConfigWhenThereIsNothingToImport() throws {
     try withTemporaryDirectory { root in
         let store = ConfigStore(directory: root)
 
-        let startup = try Startup.load(from: store) {
-            if throwing { throw ImportFailed() }
-            return nil
-        }
+        let startup = try Startup.load(from: store) { nil }
 
         #expect(startup.config.scenes.map(\.name) == ["Scene 1"])
         #expect(startup.notice == nil)
         #expect(try store.load() == .missing)
+    }
+}
+
+@Test func failedImportGivesABlankConfigAndSaysSo() throws {
+    try withTemporaryDirectory { root in
+        let store = ConfigStore(directory: root)
+
+        let startup = try Startup.load(from: store) { throw ImportFailed() }
+
+        #expect(startup.config.scenes.map(\.name) == ["Scene 1"])
+        #expect(startup.notice == "K1Deck could not import your StreamDock scenes.")
+        // So that a later launch looks again.
+        #expect(try store.load() == .missing)
+    }
+}
+
+@Test func importWithoutSomeIconsIsUsedAndSaysSo() throws {
+    try withTemporaryDirectory { root in
+        let store = ConfigStore(directory: root)
+
+        let startup = try Startup.load(from: store) {
+            StreamDockImport.Imported(config: imported, isMissingIcons: true)
+        }
+
+        #expect(startup == Startup(config: imported, notice: "Some icons could not be imported from StreamDock."))
+        #expect(try store.load() == .loaded(imported))
     }
 }
 
@@ -69,7 +92,7 @@ func blankConfigWhenThereIsNothingToImport(throwing: Bool) throws {
         try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
 
         #expect(throws: (any Error).self) {
-            try Startup.load(from: ConfigStore(directory: root)) { imported }
+            try Startup.load(from: ConfigStore(directory: root)) { complete }
         }
         #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["config.json"])
         #expect(try FileManager.default.contentsOfDirectory(atPath: file.path).isEmpty)
