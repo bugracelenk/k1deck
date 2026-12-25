@@ -17,7 +17,8 @@ import Testing
         view.sizingOptions = []
         window.contentView = view
         window.setFrame(CGRect(x: -5000, y: -5000, width: PanelStyle.width, height: Self.height), display: true)
-        window.makeKeyAndOrderFront(nil)
+        // Not made key: that would take the keys that are being typed elsewhere while the tests run.
+        window.orderFrontRegardless()
     }
 
     func close() {
