@@ -36,7 +36,7 @@ public struct FrameRenderer: Sendable {
     private typealias Drawing = (CGContext, CGFloat) -> Void
 
     /// Part of every cache key. Raise it when the same source would now give other frames.
-    private static let formatVersion = 1
+    private static let formatVersion = 2
     private static let keySide = 64
     private static let stillSide = 128
     /// A frame must fit in two data packets of 1023 bytes.
@@ -68,27 +68,34 @@ public struct FrameRenderer: Sendable {
         Self.image(side: Self.stillSide, rotation: 0, try drawing(for: source))
     }
 
-    /// Picks the frames to show at no more than `maxFPS`: those on screen at the points of an even
-    /// time grid. `keep` indexes `delays`, and the total duration stays the same.
+    /// Picks the frames to show at no more than `maxFPS`; `keep` indexes `delays`. Delays that are all
+    /// long enough come back as they are. Otherwise each frame's start, and the loop's end, move to the
+    /// nearest point of a grid of 1/`maxFPS` steps, and the first frame on a point is the one kept.
+    /// The returned delays are then whole steps, and their total can be half a step off the original.
     public static func thin(delays: [Double], maxFPS: Double) -> (keep: [Int], delays: [Double]) {
-        let step = 1 / maxFPS
-        // For sums of delays that are a rounding error off.
-        let slack = 1e-9
-        guard delays.contains(where: { $0 < step - slack }) else { return (Array(delays.indices), delays) }
+        // The slack is for a delay that is a rounding error short.
+        guard delays.contains(where: { $0 < 1 / maxFPS - 1e-9 }) else { return (Array(delays.indices), delays) }
 
         var keep: [Int] = []
+        /// The grid step at which each kept frame starts.
         var starts: [Double] = []
-        var end = 0.0
+        var time = 0.0
         for (index, delay) in delays.enumerated() {
-            let gridPoint = ((end - slack) / step).rounded(.up) * step
-            end += delay
-            if gridPoint < end - slack {
+            // To the nearest step: GIF delays come in hundredths, so those of 30 fps vary around 1/30.
+            let start = (time * maxFPS).rounded()
+            time += delay
+            if start > starts.last ?? -1 {
                 keep.append(index)
-                starts.append(gridPoint)
+                starts.append(start)
             }
         }
+        let end = max(1, (time * maxFPS).rounded())
+        while let last = starts.last, last >= end {
+            keep.removeLast()
+            starts.removeLast()
+        }
         let ends = starts.dropFirst() + [end]
-        return (keep, zip(starts, ends).map { $1 - $0 })
+        return (keep, zip(starts, ends).map { ($1 - $0) / maxFPS })
     }
 
     // MARK: - Cache
@@ -151,7 +158,7 @@ public struct FrameRenderer: Sendable {
     private func animation(_ gif: CGImageSource, data: Data) throws -> FrameSet {
         let count = CGImageSourceGetCount(gif)
         guard count <= Self.maxGIFFrames else { throw IconError.tooManyFrames }
-        guard count > 0, CGImageSourceGetStatus(gif) == .statusComplete, Self.reachesTrailer(data) else {
+        guard count > 0, CGImageSourceGetStatus(gif) == .statusComplete, Self.endsCleanly(data) else {
             throw IconError.unreadable
         }
         let (keep, delays) = Self.thin(delays: (0..<count).map { Self.delay(of: gif, at: $0) }, maxFPS: maxFPS)
@@ -177,9 +184,10 @@ public struct FrameRenderer: Sendable {
         return delay <= 0.01 ? 0.1 : delay
     }
 
-    /// Whether the GIF's blocks lead to its end marker. ImageIO calls a cut off GIF complete and
-    /// silently leaves out what is missing.
-    private static func reachesTrailer(_ gif: Data) -> Bool {
+    /// Whether the GIF reaches its end marker, or else stops between two blocks with a frame before,
+    /// as when only the marker is left out. ImageIO calls a GIF that is cut off inside a block complete
+    /// and silently leaves out what is missing.
+    private static func endsCleanly(_ gif: Data) -> Bool {
         gif.withUnsafeBytes { bytes in
             func colorTableSize(_ flags: UInt8) -> Int {
                 flags & 0x80 == 0 ? 0 : 3 << (Int(flags & 0x07) + 1)
@@ -187,29 +195,35 @@ public struct FrameRenderer: Sendable {
             // The header and screen descriptor take 13 bytes.
             guard bytes.count > 13 else { return false }
             var offset = 13 + colorTableSize(bytes[10])
-            // A chain of blocks, each led by its length, ends with an empty one.
-            func skipBlocks() {
-                while offset < bytes.count, bytes[offset] != 0 { offset += Int(bytes[offset]) + 1 }
-                offset += 1
+            // A chain of blocks, each led by its length, ends with an empty one. False if the data ends first.
+            func skipBlocks() -> Bool {
+                while offset < bytes.count {
+                    let length = Int(bytes[offset])
+                    offset += 1 + length
+                    if length == 0 { return true }
+                }
+                return false
             }
+            var hasFrame = false
             while offset < bytes.count {
                 switch bytes[offset] {
                 case 0x3B:
                     return true
                 case 0x21:  // An extension and its label.
                     offset += 2
-                    skipBlocks()
+                    guard skipBlocks() else { return false }
                 case 0x2C:  // A frame: 10 bytes of descriptor, a color table, the LZW code size.
                     guard offset + 9 < bytes.count else { return false }
                     offset += 11 + colorTableSize(bytes[offset + 9])
-                    skipBlocks()
+                    guard skipBlocks() else { return false }
+                    hasFrame = true
                 case 0x00:  // Padding that some encoders leave between blocks.
                     offset += 1
                 default:
                     return false
                 }
             }
-            return false
+            return hasFrame
         }
     }
 

@@ -351,13 +351,13 @@ func markedCornerLandsWhereTheRotationPutsIt(rotation: Int, corner: Int) throws 
     }
 }
 
-/// The middle frame is too short to be kept at 10 fps, and must still be cleaned up after.
+/// The middle frame is dropped at 10 fps, and must still be cleaned up after.
 @Test(arguments: [(disposal: 1, showsGreen: true), (disposal: 2, showsGreen: false), (disposal: 3, showsGreen: false)])
 func disposalAndTransparencyApplyAcrossDroppedFrames(disposal: Int, showsGreen: Bool) throws {
     try withFolders { files, cache in
         let file = try writeGIF([
-            GIFFrame(color: 1, delay: 21),
-            GIFFrame(color: 2, delay: 2, width: 4, height: 4, disposal: disposal),
+            GIFFrame(color: 1, delay: 2),
+            GIFFrame(color: 2, delay: 4, width: 4, height: 4, disposal: disposal),
             GIFFrame(color: 3, delay: 20, x: 4, y: 4, width: 4, height: 4, leftHalfIsTransparent: true),
         ], in: files)
 
@@ -378,8 +378,9 @@ func disposalAndTransparencyApplyAcrossDroppedFrames(disposal: Int, showsGreen: 
     }
 }
 
-/// How many bytes of the whole file are left: half of it, all but the end marker, all but the last frame's end.
-@Test(arguments: [0.5, -1, -4] as [Double])
+/// How much of the file is left: half of it; all but the end marker and the byte that ends the last
+/// frame; two bytes less than that. All three cuts are inside a block.
+@Test(arguments: [0.5, -2, -4] as [Double])
 func truncatedGIFIsUnreadable(cut: Double) throws {
     try withFolders { files, cache in
         let whole = gif((0..<6).map { GIFFrame(color: UInt8(1 + $0 % 3), delay: 10) })
@@ -388,6 +389,16 @@ func truncatedGIFIsUnreadable(cut: Double) throws {
         try whole.prefix(length).write(to: file)
 
         #expect(throws: IconError.unreadable) { try FrameRenderer(cache: cache).frames(for: .image(file)) }
+    }
+}
+
+@Test func gifThatLacksOnlyItsEndMarkerIsRead() throws {
+    try withFolders { files, cache in
+        let whole = gif((0..<6).map { GIFFrame(color: UInt8(1 + $0 % 3), delay: 10) })
+        let file = files.appending(path: "unmarked.gif")
+        try whole.dropLast().write(to: file)
+
+        #expect(try FrameRenderer(cache: cache).frames(for: .image(file)).frames.count == 6)
     }
 }
 

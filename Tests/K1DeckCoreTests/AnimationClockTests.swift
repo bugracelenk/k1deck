@@ -9,6 +9,11 @@ private func animation(_ delays: [Double]) -> FrameSet {
 
 private let still = FrameSet(frames: [Data([0])], delays: [0])
 
+/// The delays of a 30 fps GIF, which can only be given in hundredths of a second.
+private func thirtyFPSDelays(count: Int) -> [Double] {
+    (0..<count).map { [0.03, 0.04, 0.03][$0 % 3] }
+}
+
 // MARK: - Thinning
 
 @Test func thinPicksFramesOnAnEvenTimeGrid() {
@@ -17,15 +22,33 @@ private let still = FrameSet(frames: [Data([0])], delays: [0])
     #expect(keep.count == 12)
     #expect(delays.count == 12)
     #expect(abs(delays.reduce(0, +) - 1) < 0.001)
-    // Twelfths of a second fall on every second or third thirtieth.
-    #expect(keep == [0, 2, 5, 7, 10, 12, 15, 17, 20, 22, 25, 27])
+    // The first thirtieth to start nearest to each twelfth of a second.
+    #expect(keep == [0, 2, 4, 7, 9, 12, 14, 17, 19, 22, 24, 27])
 }
 
 @Test func thinGoesByTimeNotByFrameNumber() {
     let (keep, delays) = FrameRenderer.thin(delays: [0.5, 0.01, 0.01, 0.48], maxFPS: 10)
 
-    #expect(keep == [0, 1, 3])
-    #expect(zip(delays, [0.5, 0.1, 0.4]).allSatisfy { abs($0 - $1) < 0.001 }, "\(delays)")
+    // The last three all start nearest to 0.5 seconds.
+    #expect(keep == [0, 1])
+    #expect(zip(delays, [0.5, 0.5]).allSatisfy { abs($0 - $1) < 0.001 }, "\(delays)")
+}
+
+@Test(arguments: [30, 31])
+func thinKeepsEveryFrameOfA30FPSGIF(count: Int) {
+    let (keep, delays) = FrameRenderer.thin(delays: thirtyFPSDelays(count: count), maxFPS: 30)
+
+    #expect(keep == Array(0..<count))
+    #expect(delays.count == count)
+    #expect(delays.allSatisfy { abs($0 - 1.0 / 30) < 1e-9 }, "\(delays)")
+}
+
+@Test func thinBringsA50FPSGIFDownTo30() {
+    let (keep, delays) = FrameRenderer.thin(delays: Array(repeating: 0.02, count: 50), maxFPS: 30)
+
+    #expect(keep.count == 30)
+    #expect(delays.count == 30)
+    #expect(abs(delays.reduce(0, +) - 1) < 1e-9)
 }
 
 @Test(arguments: [[0.1, 0.25, 0.05], Array(repeating: 1.0 / 30, count: 100), [0.04], []])
@@ -90,6 +113,22 @@ func thinLeavesAnimationsThatAreSlowEnough(original: [Double]) {
         if changed.count == 2 { together += 1 }
     }
     #expect(together > 0)
+}
+
+@Test func everyThinnedFrameOfA30FPSGIFReachesTheKey() throws {
+    let start = 1234.5678
+    let delays = FrameRenderer.thin(delays: thirtyFPSDelays(count: 30), maxFPS: 30).delays
+    var clock = AnimationClock(sets: [animation(delays)], start: start)
+    #expect(clock.due(at: start) == [0: 0])
+
+    var shown: [Int?] = []
+    for tick in 1...30 {
+        let deadline = try #require(clock.nextDeadline)
+        #expect(abs(deadline - (start + Double(tick) / 30)) < 0.000_001, "tick \(tick)")
+        shown.append(clock.due(at: deadline)[0])
+    }
+
+    #expect(shown == Array(1..<30) + [0])
 }
 
 @Test func tickCanBeChosen() {
