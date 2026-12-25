@@ -56,7 +56,7 @@ private struct SceneCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
+            HStack(spacing: 4) {
                 if model.isRenaming {
                     nameField
                 } else {
@@ -212,7 +212,7 @@ private struct KeysCard: View {
                 }
             }
 
-            HStack(spacing: 10) {
+            HStack(spacing: 4) {
                 Text("Page").font(.callout.bold())
                 Button { model.turnPage(by: -1) } label: { Image(systemName: "chevron.left") }
                     .accessibilityLabel("Previous page")

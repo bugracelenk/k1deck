@@ -19,15 +19,31 @@ extension View {
 }
 
 /// A button that is only its accent-colored text or symbol.
-struct AccentButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
+struct AccentButtonStyle: PrimitiveButtonStyle {
+    /// Taken back above and below in the layout, so that a row is hardly taller than its text. Outside the
+    /// button, which keeps its full height for clicks.
+    private static let overhang: CGFloat = 4
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
-            .opacity(configuration.isPressed ? 0.6 : 1)
-            .padding(.horizontal, 2)
-            .contentShape(.rect)
+        Button(configuration)
+            .buttonStyle(Label())
+            .padding(.vertical, -Self.overhang)
+    }
+
+    private struct Label: ButtonStyle {
+        /// The least width and height that takes a click. Some symbols are only a few points high.
+        private static let hitSide: CGFloat = 24
+
+        @Environment(\.isEnabled) private var isEnabled
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .foregroundStyle(isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                .opacity(configuration.isPressed ? 0.6 : 1)
+                .padding(.horizontal, 2)
+                .frame(minWidth: Self.hitSide, minHeight: Self.hitSide)
+                .contentShape(.rect)
+        }
     }
 }
 
