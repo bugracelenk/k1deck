@@ -43,3 +43,13 @@ Normal while the probe was running. After a replug without StreamDock, typing, C
 A replug works. After the probe exits, the keys show the keyboard's built-in defaults.
 
 Open issue: at 05:28:57, 16 seconds into the key and knob test and right after a press of knob 1, the keyboard dropped off USB by itself and came back within about 15 ms. The probe reconnected. It was seen once. The kernel log had no other drop between noon the day before and the end of the test. Cause unknown.
+
+## 7. The finished app
+
+Measured on 2026-12-25 with the installed app, six animated icons at 30 fps, brightness 100%:
+
+| | Result | Target |
+|---|---|---|
+| CPU, 45 seconds, panel closed | 5.2% of one core | under 6% |
+| CPU, 10 minutes of normal use | 4.3% of one core (26.1 s in 601 s) | under 6% |
+| Memory | 32 MB, steady from minute 4 | under 60 MB |
