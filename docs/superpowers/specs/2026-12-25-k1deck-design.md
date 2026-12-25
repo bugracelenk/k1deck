@@ -15,7 +15,7 @@ K1Deck replaces it with one small native macOS menu bar app. The user mostly ope
 - The 6 keys and 3 knobs work without StreamDock running.
 - The user's two scenes, `Scenes 1` and `Music Console`, are there on first launch with their current icons.
 - A translucent menu bar panel edits everything: scenes, pages, key actions and key icons.
-- Targets **(my call)**, measured with the panel closed and animated icons playing: one process, under 60 MB memory footprint, under 1% average CPU.
+- Targets **(my call)**, measured with the panel closed and animated icons playing: one process, under 60 MB memory footprint, under 6% of one CPU core on average. When nothing animates: under 1%. The first draft aimed for 1% while animating; the hardware test showed 5.5% at 30 frames per second, and the user chose constant, smooth animation.
 
 ## Non-goals
 
@@ -118,9 +118,8 @@ With only one page, knob 2 does nothing. Each scene remembers the page it last s
 
 - Accepted images: PNG, JPEG, HEIC and GIF. A chosen image is copied into K1Deck's own folder, so deleting the original does not break the key.
 - Images are center-cropped to a square and converted to 64x64 JPEG, rotated as the device requires.
-- GIFs play at their original speed. The user's run at about 25 to 33 frames per second. If that misses the CPU target, the frame rate is reduced, but not below 12 per second **(my call)**. Frames are converted once and stored in a disk cache; playback only reads and sends them.
+- GIFs play at their original speed, up to 30 frames per second. The user saw 20 and 12 as choppy, so the rate is not reduced to save CPU. Frames that did not change are not sent again. Each frame is compressed to fit in two data packets **(my call)**. Frames are converted once and stored in a disk cache; playback only reads and sends them.
 - Only the visible page animates. Animation pauses while the display is asleep or the session is locked.
-- If the CPU target cannot be met at 12 frames per second, stop and ask the user before switching to still images.
 
 ## Device protocol
 
@@ -129,16 +128,16 @@ Confirmed on this Mac, from the USB registry and StreamDock's log:
 - USB `5548:1025`, firmware `V3.010.03.021`, high-speed link (480 Mbit/s).
 - Vendor collection: usage page `0xFFA0`, usage `1`, report ID `0x04`, 1024 data bytes out, 512 in.
 
-From public sources, **not yet tested on this keyboard**:
+From public sources, corrected by the hardware test in `docs/hardware-notes.md`:
 
 - A command is report ID, `CRT`, two zero bytes, the command name, then its parameters directly after the name, zero-padded to 1024 bytes.
 - Commands used: `DIS` wake, `LIG` brightness, `CLE` clear, `BAT` image header, `STP` apply, `CONNECT` keep-alive.
-- An image is a `BAT` header with a big-endian 32-bit length and the key number, then JPEG data in 1024-byte reports, then `STP`.
+- An image is a `BAT` header with a big-endian 32-bit length and the key number, then JPEG data with 1023 bytes per report, then `STP`. The keyboard drops the last byte of a full report.
 - The SDK sends `CONNECT` every 10 seconds.
 - Input reports begin with `ACK`. Counting the report ID as byte 0, the event code is at byte 10 and the state at byte 11.
 - Key codes: top row `05 03 01`, bottom row `06 04 02`. Knob press: `25 30 31`. Knob turn (left/right): `50/51`, `60/61`, `90/91`.
 
-Sources disagree on the key numbers for images: the current Python SDK uses 1 to 6 in order, while others remap them. The hardware test decides.
+Image slots use the same numbers as the key codes.
 
 Sources: [MiraBox SDK](https://github.com/MiraboxSpace/StreamDock-Device-SDK) (MIT), [keydeck protocol notes](https://github.com/teras/keydeck/blob/main/driver/PROTOCOL.md). `opendeck-k1pro` is GPL-3.0: use it for facts only and copy no code.
 

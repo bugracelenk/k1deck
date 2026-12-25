@@ -48,10 +48,6 @@ private func report(_ code: UInt8, _ state: UInt8, id: UInt8 = 4) -> [UInt8] {
     #expect(K1Protocol.release() == command(ascii("CLE") + [0, 0] + ascii("DC")))
 }
 
-@Test func encodesMacMode() {
-    #expect(K1Protocol.macMode() == command(ascii("CPOS") + [0] + ascii("M")))
-}
-
 @Test func encodesImageAsHeaderThenData() {
     let jpeg = Data((0..<1500).map { UInt8($0 % 251 + 1) })
     let packets = K1Protocol.image(jpeg, key: 0)

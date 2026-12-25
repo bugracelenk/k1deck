@@ -11,7 +11,6 @@ enum Mode {
     case images(rotation: Int)
     case events
     case animate(fps: Int)
-    case macMode
 }
 
 func parseMode(_ arguments: [String]) -> Mode? {
@@ -26,8 +25,6 @@ func parseMode(_ arguments: [String]) -> Mode? {
     case ("animate", 2):
         guard let fps = Int(arguments[1]), (1...120).contains(fps) else { return nil }
         return .animate(fps: fps)
-    case ("macmode", 1):
-        return .macMode
     default:
         return nil
     }
@@ -128,7 +125,7 @@ func cpuSeconds() -> Double {
 var runningTimer: DispatchSourceTimer?
 
 guard let mode = parseMode(Array(CommandLine.arguments.dropFirst())) else {
-    print("usage: K1Probe images [0|90|180|270] | events | animate <fps 1-120> | macmode")
+    print("usage: K1Probe images [0|90|180|270] | events | animate <fps 1-120>")
     exit(2)
 }
 
@@ -166,15 +163,6 @@ case .animate(let fps):
         }
         guard isFirst else { return }
         DispatchQueue.main.async { animate(frames, fps: fps, on: keyboard) }
-    }
-case .macMode:
-    onConnect = {
-        DispatchQueue.main.async {
-            keyboard.sendMacMode()
-            keyboard.stop()
-            print("Mac-mode command sent.")
-            exit(0)
-        }
     }
 }
 

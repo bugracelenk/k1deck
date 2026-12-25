@@ -32,14 +32,14 @@ Turns have state 0, one report per click.
 | 20 fps | 3.19% | choppy |
 | 12 fps | 2.03% | worst |
 
-A profile at 30 fps shows almost all of the time inside `IOHIDDeviceSetReport` in the kernel, so the cost follows the number of packets. The user's icons average 1.4 to 1.9 KB per frame at JPEG quality 0.5 (3 packets with the header, like the test images) and 2.0 to 2.9 KB at 0.8 (4 packets).
+A profile at 30 fps shows almost all of the time inside `IOHIDDeviceSetReport` in the kernel, so the cost follows the number of packets. The user chose constant animation at 30 fps. The user's icons average 1.4 to 1.9 KB per frame at JPEG quality 0.5 (3 packets with the header, like the test images) and 2.0 to 2.9 KB at 0.8 (4 packets).
 
 ## 5. Typing
 
-Normal while the probe was running. After a replug without StreamDock: not checked yet.
+Normal while the probe was running. After a replug without StreamDock, typing, Command and Option were all correct, so K1Deck does not send the Mac-mode command.
 
 ## 6. Recovery
 
-After the probe exits, the keys show the keyboard's built-in defaults.
+A replug works. After the probe exits, the keys show the keyboard's built-in defaults.
 
 Open issue: at 05:28:57, 16 seconds into the key and knob test and right after a press of knob 1, the keyboard dropped off USB by itself and came back within about 15 ms. The probe reconnected. It was seen once. The kernel log had no other drop between noon the day before and the end of the test. Cause unknown.

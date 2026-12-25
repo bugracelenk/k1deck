@@ -54,10 +54,6 @@ public enum K1Protocol {
         command("CLE", [0, 0] + Array("DC".utf8))
     }
 
-    public static func macMode() -> [UInt8] {
-        command("CPOS", [0] + Array("M".utf8))
-    }
-
     /// A header packet followed by the data packets for one key (0...5).
     public static func image(_ jpeg: Data, key: Int) -> [[UInt8]] {
         let length = withUnsafeBytes(of: UInt32(jpeg.count).bigEndian) { Array($0) }

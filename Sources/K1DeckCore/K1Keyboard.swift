@@ -97,11 +97,6 @@ public final class K1Keyboard: DeckDevice, @unchecked Sendable {
         queue.async { self.session?.write([K1Protocol.brightness(percent)]) }
     }
 
-    /// Puts the keyboard in its Mac key layout. Temporary: goes away with K1Probe.
-    public func sendMacMode() {
-        queue.async { self.session?.write([K1Protocol.macMode()]) }
-    }
-
     private func writePendingFrames() {
         let frames = pendingFrames.withLock { $0.takeAll() }
         guard !frames.isEmpty else { return }
