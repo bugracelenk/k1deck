@@ -523,6 +523,46 @@ func everyConnectionRedrawsAndSendsBrightness(before: DeviceState) async throws 
     }
 }
 
+/// Whether files can be made in `folder`, which is created if needed.
+private func setWritable(_ writable: Bool, _ folder: URL) throws {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try FileManager.default.setAttributes([.posixPermissions: writable ? 0o755 : 0o555], ofItemAtPath: folder.path)
+}
+
+@MainActor @Test func stopSavesAgainAfterAFailedSave() async throws {
+    try await withDeck { deck in
+        let data = deck.root.appending(path: "data")
+        try setWritable(false, data)
+        deck.controller.edit { $0.brightness = 60 }
+        #expect(deck.controller.notice == "K1Deck could not save your settings.")
+        #expect(deck.saved == nil)
+        try setWritable(true, data)
+
+        deck.controller.stop()
+
+        #expect(deck.saved == deck.controller.config)
+    }
+}
+
+@MainActor @Test func laterSaveLeavesNothingForStopToWrite() async throws {
+    try await withDeck { deck in
+        let data = deck.root.appending(path: "data")
+        try setWritable(false, data)
+        deck.controller.edit { $0.brightness = 60 }
+        try setWritable(true, data)
+        deck.controller.edit { $0.brightness = 70 }
+        #expect(deck.saved == deck.controller.config)
+        // A save at stop would now fail and say so.
+        try setWritable(false, data)
+        defer { try? setWritable(true, data) }
+        deck.controller.notice = nil
+
+        deck.controller.stop()
+
+        #expect(deck.controller.notice == nil)
+    }
+}
+
 @MainActor @Test func editedKeyOfTheVisiblePageIsDrawn() async throws {
     try await withDeck { deck in
         try await deck.connect()

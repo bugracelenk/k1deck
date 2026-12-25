@@ -54,6 +54,8 @@ import Observation
     @ObservationIgnored private var animation: Animation?
     @ObservationIgnored private var timer: (any DispatchSourceTimer)?
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
+    /// The last save failed, so the file is behind.
+    @ObservationIgnored private var isUnsaved = false
 
     public init(
         config: DeckConfig, store: ConfigStore, device: DeckDevice, runner: ActionRunning, renderer: FrameRenderer
@@ -77,7 +79,7 @@ import Observation
     /// Releases the keyboard and writes what is not saved yet.
     public func stop() {
         isStarted = false
-        if pendingSave != nil {
+        if pendingSave != nil || isUnsaved {
             save()
         }
         disconnect()
@@ -228,7 +230,9 @@ import Observation
         pendingSave = nil
         do {
             try store.save(config)
+            isUnsaved = false
         } catch {
+            isUnsaved = true
             notice = Self.saveFailedNotice
         }
     }
