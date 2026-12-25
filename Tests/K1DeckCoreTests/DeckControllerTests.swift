@@ -574,6 +574,21 @@ func everyConnectionRedrawsAndSendsBrightness(before: DeviceState) async throws 
     }
 }
 
+@MainActor @Test(arguments: [(-20, 0), (0, 0), (60, 60), (100, 100), (250, 100)])
+func brightnessIsClampedSentAndSavedLater(percent: Int, expected: Int) async throws {
+    try await withDeck { deck in
+        try await deck.connect()
+        deck.device.clearCalls()
+
+        deck.controller.setBrightness(percent)
+
+        #expect(deck.controller.config.brightness == expected)
+        #expect(deck.device.calls == [.brightness(expected)])
+        #expect(deck.saved == nil)
+        try await wait("the save") { deck.saved?.brightness == expected }
+    }
+}
+
 // MARK: - StreamDock, stop and reconnect
 
 @MainActor @Test func streamDockTakesTheKeyboardAndGivesItBack() async throws {

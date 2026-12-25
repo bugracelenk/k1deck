@@ -196,6 +196,11 @@ import Observation
         apply(change, savingLater: false)
     }
 
+    /// Clamped to 0...100. Saved a moment later, as a slider changes many times a second.
+    public func setBrightness(_ percent: Int) {
+        apply({ $0.brightness = min(max(percent, 0), 100) }, savingLater: true)
+    }
+
     private func apply(_ change: (inout DeckConfig) -> Void, savingLater: Bool) {
         var new = config
         change(&new)
