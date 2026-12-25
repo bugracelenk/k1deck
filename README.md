@@ -95,3 +95,7 @@ The keyboard has a separate USB HID interface for its keys and knobs. K1Deck sen
 The protocol comes from tests on my own keyboard and two public sources: the [MiraBox SDK](https://github.com/MiraboxSpace/StreamDock-Device-SDK) and the [keydeck protocol notes](https://github.com/teras/keydeck/blob/main/driver/PROTOCOL.md).
 
 K1Deck is not affiliated with MiraBox.
+
+## License
+
+[MIT](LICENSE)
