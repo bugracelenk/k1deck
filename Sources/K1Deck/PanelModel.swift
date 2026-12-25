@@ -11,6 +11,12 @@ import Observation
         case removePage(UUID)
     }
 
+    /// Text in the address field, and the key it was typed for.
+    private struct TypedWebsite {
+        let target: KeyTarget
+        var text: String
+    }
+
     private struct Rename {
         let sceneID: UUID
         var text: String
@@ -22,8 +28,8 @@ import Observation
 
     private(set) var selectedKey: Int?
     private var draft = KeyDraft()
-    /// What is typed in the address field. Nil while it shows the stored address.
-    private var typedWebsite: String?
+    /// Nil while the address field shows the stored address.
+    private var typedWebsite: TypedWebsite?
     private(set) var websiteRefused = false
     private var rename: Rename?
     private(set) var confirmation: Confirmation?
@@ -74,6 +80,7 @@ import Observation
     }
 
     func close() {
+        commitPending()
         refreshTask?.cancel()
         refreshTask = nil
         appsTask?.cancel()
@@ -120,16 +127,15 @@ import Observation
 
     func select(_ index: Int) {
         guard index != selectedKey else { return }
+        commitPending()
         dropUnfinished()
         selectedKey = index
     }
 
     /// To be called when another page or scene is shown, by the panel or by a knob.
     func visiblePageChanged() {
+        commitPending()
         dropUnfinished()
-        if let rename, rename.sceneID != currentSceneID {
-            self.rename = nil
-        }
         switch confirmation {
         case .deleteScene(let id) where id != currentSceneID: confirmation = nil
         case .removePage(let id) where id != controller.config.page.id: confirmation = nil
@@ -157,6 +163,7 @@ import Observation
 
     func chooseOtherApp() {
         guard let target else { return }
+        commitPending()
         system.chooseFile(.app) { [weak self] url in
             // Another tile or page may be shown by now.
             guard let self, let url, self.target == target, self.shownKind == .openApp else { return }
@@ -167,15 +174,15 @@ import Observation
     }
 
     var websiteText: String {
-        if let typedWebsite { return typedWebsite }
+        if let typedWebsite, typedWebsite.target == target { return typedWebsite.text }
         if case .website(let url) = key?.action { return url.absoluteString }
         return ""
     }
 
     func editWebsite(_ text: String) {
         // A field also writes back what it was given.
-        guard text != websiteText else { return }
-        typedWebsite = text
+        guard let target, text != websiteText else { return }
+        typedWebsite = TypedWebsite(target: target, text: text)
         websiteRefused = false
     }
 
@@ -201,6 +208,7 @@ import Observation
     func chooseIcon() {
         guard let target else { return }
         recorder.stop()
+        commitPending()
         system.chooseFile(.image) { [weak self] url in
             guard let self, let url, self.target == target else { return }
             Task { await self.controller.chooseIcon(url, forKey: target.index) }
@@ -228,6 +236,33 @@ import Observation
         draft.clear()
         typedWebsite = nil
         websiteRefused = false
+    }
+
+    /// Stores a pending name and a typed address where they were typed, as the user moves on without pressing
+    /// Return. What cannot be used is dropped.
+    func commitPending() {
+        commitRename()
+        commitTypedWebsite()
+    }
+
+    /// Unlike `apply`, also for a key that is no longer shown.
+    private func commitTypedWebsite() {
+        guard let typed = typedWebsite else { return }
+        typedWebsite = nil
+        websiteRefused = false
+        guard let url = ActionRunner.website(from: typed.text) else { return }
+        draft.clear()
+        let index = typed.target.index
+        controller.edit { config in
+            // Nothing matches if the page or its scene is gone.
+            for scene in config.scenes.indices {
+                for page in config.scenes[scene].pages.indices
+                where config.scenes[scene].pages[page].id == typed.target.pageID {
+                    let key = config.scenes[scene].pages[page].keys[index]
+                    config.scenes[scene].pages[page].keys[index] = key.setting(.website(url))
+                }
+            }
+        }
     }
 
     private func dropUnfinished() {

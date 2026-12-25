@@ -35,6 +35,11 @@ import UniformTypeIdentifiers
         }
     }
 
+    /// Stores what is typed in an open panel, which quitting does not close.
+    func commitPending() {
+        model?.commitPending()
+    }
+
     private func open() {
         let model = PanelModel(
             controller: controller, store: store, renderer: renderer,

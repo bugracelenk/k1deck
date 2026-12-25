@@ -213,7 +213,7 @@ func unfinishedChoiceIsDroppedOnLeaving(departure: Departure) async throws {
     }
 }
 
-@MainActor @Test func sceneIsRenamedOnReturnOnly() async throws {
+@MainActor @Test func sceneIsRenamedOnReturnAndNotOnCancel() async throws {
     try await withPanel { panel in
         panel.model.beginRename()
         #expect(panel.model.renameText == "Scene 1")
@@ -247,6 +247,222 @@ func unfinishedChoiceIsDroppedOnLeaving(departure: Departure) async throws {
         #expect(panel.model.escape())
         #expect(panel.model.shownKind == ActionKind.none)
         #expect(!panel.model.escape())
+    }
+}
+
+// MARK: - What was typed and not confirmed with Return
+
+/// What makes the panel move on from a text field.
+enum Leaving: CaseIterable {
+    case close, otherTile, nextPage, pageKnob, addedPage, otherScene, sceneKnob, addedScene, iconPicker
+}
+
+@MainActor private func leave(_ leaving: Leaving, _ panel: Panel) {
+    switch leaving {
+    case .close: panel.model.close()
+    case .otherTile: panel.model.select(1)
+    case .nextPage: panel.model.turnPage(by: 1)
+    case .pageKnob:
+        panel.controller.handle(.knobTurn(knob: 2, by: 1))
+        // As the panel's view does when the page changes.
+        panel.model.visiblePageChanged()
+    case .otherScene: panel.model.selectScene(panel.controller.config.scenes[1].id)
+    case .sceneKnob:
+        panel.controller.handle(.knobTurn(knob: 1, by: 1))
+        panel.model.visiblePageChanged()
+    case .addedPage: panel.model.addPage()
+    case .addedScene: panel.model.addScene()
+    case .iconPicker: panel.model.chooseIcon()
+    }
+}
+
+/// The first key of the first page of the first scene, whatever is shown by now.
+@MainActor private func firstKey(_ panel: Panel) -> KeyConfig {
+    panel.controller.config.scenes[0].pages[0].keys[0]
+}
+
+@MainActor private func otherKeys(_ panel: Panel) -> [KeyConfig] {
+    Array(panel.controller.config.scenes.flatMap(\.pages).flatMap(\.keys).dropFirst())
+}
+
+private func website(_ address: String) -> KeyAction {
+    .website(URL(string: address)!)
+}
+
+@MainActor @Test(arguments: Leaving.allCases)
+func typedAddressIsStoredOnItsKeyOnLeaving(leaving: Leaving) async throws {
+    try await withPanel(twoPagesTwoScenes()) { panel in
+        panel.model.select(0)
+        panel.model.chooseKind(.website)
+        panel.model.editWebsite("example.com")
+
+        leave(leaving, panel)
+
+        #expect(firstKey(panel).action == website("https://example.com"))
+        let allBlank = otherKeys(panel).allSatisfy { $0 == KeyConfig() }
+        #expect(allBlank)
+        #expect(!panel.model.websiteRefused)
+        let saved = try panel.store.load()
+        #expect(saved == .loaded(panel.controller.config))
+    }
+}
+
+@MainActor @Test(arguments: Leaving.allCases)
+func pendingNameIsStoredOnItsSceneOnLeaving(leaving: Leaving) async throws {
+    try await withPanel(twoPagesTwoScenes()) { panel in
+        // The icon picker is opened from a key's editor.
+        panel.model.select(0)
+        panel.model.beginRename()
+        panel.model.renameText = "Work"
+
+        leave(leaving, panel)
+
+        #expect(panel.controller.config.scenes[0].name == "Work")
+        #expect(panel.controller.config.scenes[1].name == "B")
+        #expect(!panel.model.isRenaming)
+    }
+}
+
+@MainActor @Test func pendingNameIsStoredBeforeTheAppPickerOpens() async throws {
+    try await withPanel { panel in
+        panel.model.select(0)
+        panel.model.chooseKind(.openApp)
+        panel.model.beginRename()
+        panel.model.renameText = "Work"
+
+        panel.model.chooseOtherApp()
+
+        #expect(panel.controller.config.scenes[0].name == "Work")
+        panel.system.pick?(URL(filePath: "/Some.app"))
+        #expect(panel.key.action == .openApp(path: "/Some.app"))
+    }
+}
+
+@MainActor @Test func pickedIconStaysWithTheAddressTypedBeforeIt() async throws {
+    try await withPanel { panel in
+        let file = panel.root.appending(path: "red.png")
+        try writePNG(file)
+        panel.model.select(0)
+        panel.model.chooseKind(.website)
+        panel.model.editWebsite("example.com")
+
+        panel.model.chooseIcon()
+        panel.system.pick?(file)
+
+        try await wait("the icon") { panel.key.iconFile != nil }
+        #expect(panel.key.action == website("https://example.com"))
+    }
+}
+
+@MainActor @Test(arguments: Leaving.allCases, ["", "  ", "ftp://example.com", "not an address"])
+func unusableAddressIsDroppedOnLeaving(leaving: Leaving, text: String) async throws {
+    var config = twoPagesTwoScenes()
+    let stored = KeyConfig(action: website("https://stored.example"), iconFile: "x.png")
+    config.setKey(0, stored)
+    try await withPanel(config) { panel in
+        panel.model.select(0)
+        panel.model.editWebsite(text)
+
+        leave(leaving, panel)
+
+        #expect(firstKey(panel) == stored)
+        #expect(!panel.model.websiteRefused)
+        if leaving != .close {
+            // Back on the key, the field shows the stored address again.
+            panel.model.selectScene(panel.controller.config.scenes[0].id)
+            panel.model.turnPage(by: -panel.controller.config.scenes[0].currentPage)
+            panel.model.select(0)
+            #expect(panel.model.websiteText == "https://stored.example")
+        }
+    }
+}
+
+@MainActor @Test func refusedAddressIsDroppedWithItsErrorOnLeaving() async throws {
+    try await withPanel { panel in
+        panel.model.select(0)
+        panel.model.chooseKind(.website)
+        panel.model.editWebsite("ftp://example.com")
+        panel.model.commitWebsite()
+
+        panel.model.select(1)
+
+        #expect(!panel.model.websiteRefused)
+        let allBlank = panel.controller.config.page.keys.allSatisfy { $0 == KeyConfig() }
+        #expect(allBlank)
+    }
+}
+
+@MainActor @Test(arguments: ["", "  "])
+func emptyNameKeepsTheOldOne(name: String) async throws {
+    try await withPanel { panel in
+        panel.model.beginRename()
+        panel.model.renameText = name
+
+        panel.model.close()
+
+        #expect(panel.controller.config.scenes[0].name == "Scene 1")
+    }
+}
+
+@MainActor @Test func escapeDiscardsWhatWasTyped() async throws {
+    try await withPanel { panel in
+        panel.model.select(0)
+        panel.model.chooseKind(.website)
+        panel.model.editWebsite("example.com")
+        panel.model.beginRename()
+        panel.model.renameText = "Work"
+
+        #expect(panel.model.escape())
+        #expect(panel.model.escape())
+        panel.model.close()
+
+        #expect(panel.controller.config.scenes[0].name == "Scene 1")
+        #expect(firstKey(panel) == KeyConfig())
+    }
+}
+
+@MainActor @Test(arguments: [ActionKind.none, .openApp, .media, .hotkey])
+func anotherKindDropsTheTypedAddress(kind: ActionKind) async throws {
+    var config = DeckConfig.blank()
+    config.setKey(0, KeyConfig(action: website("https://stored.example")))
+    try await withPanel(config) { panel in
+        panel.model.select(0)
+        panel.model.editWebsite("example.com")
+
+        panel.model.chooseKind(kind)
+        panel.model.close()
+
+        #expect(firstKey(panel).action != website("https://example.com"))
+    }
+}
+
+@MainActor @Test func whatWasTypedForARemovedPageOrSceneIsDropped() async throws {
+    try await withPanel(twoPagesTwoScenes()) { panel in
+        panel.model.select(0)
+        panel.model.chooseKind(.website)
+        panel.model.editWebsite("example.com")
+        panel.model.askRemovePage()
+
+        panel.model.confirm()
+
+        #expect(panel.controller.config.scenes[0].pages.count == 1)
+        let allBlank = panel.controller.config.scenes[0].pages[0].keys.allSatisfy { $0 == KeyConfig() }
+        #expect(allBlank)
+
+        panel.model.select(1)
+        panel.model.chooseKind(.website)
+        panel.model.editWebsite("example.com")
+        panel.model.beginRename()
+        panel.model.renameText = "Work"
+        // The scene goes without the panel's doing.
+        panel.controller.edit { _ = $0.deleteScene($0.scenes[0].id) }
+        panel.model.visiblePageChanged()
+
+        #expect(panel.controller.config.scenes.map(\.name) == ["B"])
+        let stillBlank = panel.controller.config.page.keys.allSatisfy { $0 == KeyConfig() }
+        #expect(stillBlank)
+        #expect(panel.controller.notice == nil)
+        #expect(!panel.model.isRenaming)
     }
 }
 
@@ -297,7 +513,12 @@ func streamDockThatDoesNotQuitIsReported(stays: Bool) async throws {
         #expect(panel.system.terminations == 1)
         #expect(!panel.model.streamDockDidNotQuit)
         panel.system.streamDockRunning = stays
-        try await Task.sleep(for: .milliseconds(150))
+        if stays {
+            // Awaited, as another test can keep the main actor busy past any fixed time.
+            try await wait("the report") { panel.model.streamDockDidNotQuit }
+        } else {
+            try await Task.sleep(for: .milliseconds(150))
+        }
 
         #expect(panel.model.streamDockDidNotQuit == stays)
     }

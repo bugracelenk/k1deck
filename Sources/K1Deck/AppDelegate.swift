@@ -50,6 +50,7 @@ import K1DeckCore
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        panel?.commitPending()
         controller?.stop()
         if let activity {
             ProcessInfo.processInfo.endActivity(activity)
