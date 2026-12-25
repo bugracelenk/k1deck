@@ -10,6 +10,9 @@ public enum IconSource: Hashable, Sendable {
     case symbol(String)
     case text(String)
     case image(URL)
+
+    /// Stands in for a picture that cannot be rendered. Not the filled symbol, which loses its mark in one color.
+    public static let warning = IconSource.symbol("exclamationmark.triangle")
 }
 
 /// A key's picture as the keyboard takes it. One frame is a still image.

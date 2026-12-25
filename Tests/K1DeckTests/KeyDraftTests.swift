@@ -32,17 +32,6 @@ func actionThatNeedsMoreIsNotStoredYet(kind: ActionKind) {
     #expect(draft.kind == nil)
 }
 
-@Test func draftIsDroppedWhenTheTargetChanges() {
-    var draft = KeyDraft()
-    _ = draft.choose(.hotkey, at: here, current: .none)
-    draft.keep(onlyAt: here)
-    #expect(draft.kind == .hotkey)
-
-    draft.keep(onlyAt: elsewhere)
-
-    #expect(draft.kind == nil)
-}
-
 @Test func customIconStaysOnlyWhileTheKindDoes() {
     let key = KeyConfig(action: .openApp(path: "/a.app"), iconFile: "x.png")
 

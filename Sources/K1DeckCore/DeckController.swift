@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 import Observation
 
@@ -28,8 +27,6 @@ import Observation
     private static let saveFailedNotice = "K1Deck could not save your settings."
     private static let unreadableNotice = "That image could not be read."
     private static let tooManyFramesNotice = "That GIF has too many frames."
-    /// Shown on a key whose own picture cannot be rendered.
-    private nonisolated static let warningIcon = IconSource.symbol("exclamationmark.triangle.fill")
     /// From the last turn of a knob to the save.
     private static let saveDelay = Duration.seconds(1)
 
@@ -285,13 +282,6 @@ import Observation
         return !FileManager.default.fileExists(atPath: path)
     }
 
-    /// The upright picture of a key for the panel. Nil for a blank key.
-    public func icon(for key: KeyConfig) -> CGImage? {
-        let source = key.iconSource(store: store)
-        guard source != .blank else { return nil }
-        return (try? renderer.still(for: source)) ?? (try? renderer.still(for: Self.warningIcon))
-    }
-
     /// Throws `IconError` if the image cannot be used. `still(for:)` would let broken GIFs pass.
     @concurrent private nonisolated static func check(_ file: URL, with renderer: FrameRenderer) async throws {
         _ = try renderer.frames(for: .image(file))
@@ -322,7 +312,7 @@ import Observation
         var sets: [FrameSet] = []
         for source in sources {
             if Task.isCancelled { break }
-            let set = (try? renderer.frames(for: source)) ?? (try? renderer.frames(for: warningIcon))
+            let set = (try? renderer.frames(for: source)) ?? (try? renderer.frames(for: .warning))
             // An empty set leaves the key as it is.
             sets.append(set ?? FrameSet(frames: [], delays: []))
         }

@@ -25,6 +25,6 @@ import Observation
         _ source: IconSource, with renderer: FrameRenderer
     ) async -> CGImage? {
         // The same stand-in that the keyboard shows.
-        (try? renderer.still(for: source)) ?? (try? renderer.still(for: .symbol("exclamationmark.triangle.fill")))
+        (try? renderer.still(for: source)) ?? (try? renderer.still(for: .warning))
     }
 }

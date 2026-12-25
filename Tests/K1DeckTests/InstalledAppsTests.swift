@@ -15,9 +15,16 @@ import Testing
         try FileManager.default.createSymbolicLink(
             at: second.appending(path: "Linked.app"), withDestinationURL: first.appending(path: "Zed.app"))
 
+        // As Safari's link in the Applications folder is.
+        var flagged = second.appending(path: "Flagged.app")
+        try FileManager.default.createDirectory(at: flagged, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isHidden = true
+        try flagged.setResourceValues(values)
+
         let apps = InstalledApps.list(in: [first, second, root.appending(path: "absent")])
 
-        #expect(apps.map(\.name) == ["alpha", "Linked", "Terminal", "Zed"])
+        #expect(apps.map(\.name) == ["alpha", "Flagged", "Linked", "Terminal", "Zed"])
         #expect(apps.last?.path.hasSuffix("first/Zed.app") == true)
     }
 }

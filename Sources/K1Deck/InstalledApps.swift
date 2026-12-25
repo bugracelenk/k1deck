@@ -20,8 +20,9 @@ enum InstalledApps {
         var paths: Set<String> = []
         func add(_ folder: URL, depth: Int) {
             let entries = (try? FileManager.default.contentsOfDirectory(
-                at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
-            for entry in entries {
+                at: folder, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+            // By name: `/Applications/Safari.app` is a link that is flagged as hidden.
+            for entry in entries where !entry.lastPathComponent.hasPrefix(".") {
                 if entry.pathExtension == "app" {
                     // Without the trailing slash that folders get.
                     paths.insert(entry.path(percentEncoded: false).trimmingSuffix("/"))

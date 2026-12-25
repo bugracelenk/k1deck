@@ -68,13 +68,6 @@ struct KeyDraft {
         return current.kind
     }
 
-    /// Drops the choice unless it was made for `target`.
-    mutating func keep(onlyAt target: KeyTarget?) {
-        if self.target != target {
-            clear()
-        }
-    }
-
     mutating func clear() {
         target = nil
         kind = nil

@@ -173,7 +173,7 @@ private func writeGIF(_ file: URL, frames: Int = 2, delay: Double = 0.05) throws
     }
 
     func warningFrame() throws -> Data {
-        try renderer.frames(for: .symbol("exclamationmark.triangle.fill")).frames[0]
+        try renderer.frames(for: .warning).frames[0]
     }
 
     /// Makes an icon in the data folder for `KeyConfig.iconFile`.
@@ -726,22 +726,6 @@ func lateStatesAndEventsAreIgnored(ending: Ending) async throws {
         #expect(!deck.controller.isAppMissing(KeyConfig()))
         #expect(!deck.controller.isAppMissing(KeyConfig(action: .media(.next), iconFile: "missing.png")))
     }
-}
-
-@MainActor @Test func tileIconIsUprightAndAWarningWhenItCannotBeDrawn() async throws {
-    try await withDeck { deck in
-        #expect(deck.controller.icon(for: KeyConfig()) == nil)
-
-        let globe = try #require(deck.controller.icon(for: KeyConfig(action: .website(URL(string: "https://a.b")!))))
-        #expect(pixels(globe) == pixels(try deck.renderer.still(for: .symbol("globe"))))
-
-        let broken = try #require(deck.controller.icon(for: KeyConfig(iconFile: "missing.png")))
-        #expect(pixels(broken) == pixels(try deck.renderer.still(for: .symbol("exclamationmark.triangle.fill"))))
-    }
-}
-
-private func pixels(_ image: CGImage) -> Data? {
-    image.dataProvider?.data as Data?
 }
 
 // MARK: - Choosing icons
