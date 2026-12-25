@@ -52,4 +52,5 @@ Measured on 2026-12-25 with the installed app, six animated icons at 30 fps, bri
 |---|---|---|
 | CPU, 45 seconds, panel closed | 5.2% of one core | under 6% |
 | CPU, 10 minutes of normal use | 4.3% of one core (26.1 s in 601 s) | under 6% |
+| CPU, 60 seconds on an empty page | 0.6% of one core | under 1% |
 | Memory | 32 MB, steady from minute 4 | under 60 MB |
